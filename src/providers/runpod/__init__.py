@@ -8,6 +8,36 @@ from rq import get_current_job
 PENDING_STATUSES = {"IN_QUEUE", "IN_PROGRESS"}
 
 
+def process(query: str, image_urls: list[str]) -> dict:
+    endpoint = os.getenv("RUNPOD_IMAGE_ENDPOINT", "").strip()
+    api_key = os.getenv("RUNPOD_API_KEY", "").strip()
+    timeout = int(os.getenv("RUNPOD_TIMEOUT_SECONDS", "120"))
+
+    if not endpoint:
+        raise RuntimeError("RUNPOD_IMAGE_ENDPOINT não configurado")
+    if not api_key:
+        raise RuntimeError("RUNPOD_API_KEY não configurado")
+
+    request_payload = build_payload(query, image_urls)
+    response = requests.post(
+        endpoint,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        json=request_payload,
+        timeout=timeout,
+    )
+    raise_for_error(response)
+    response_payload = response.json()
+    return wait_for_completion(
+        endpoint=endpoint,
+        api_key=api_key,
+        initial_payload=response_payload,
+        timeout=timeout,
+    )
+
+
 def build_payload(query: str, image_urls: list[str]) -> dict:
     input_payload = {
         "prompt": query,

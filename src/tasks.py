@@ -1,12 +1,5 @@
-import os
 import time
-import requests
-from src.providers import PROVIDER_RUNPOD, provider_name
-from src.providers.runpod import (
-    build_payload,
-    raise_for_error,
-    wait_for_completion,
-)
+from src.providers import process_with_provider, provider_name
 
 
 def process_job(query: str, image_urls: list[str], provider: int) -> dict:
@@ -25,37 +18,8 @@ def process_job(query: str, image_urls: list[str], provider: int) -> dict:
         provider_result (dict): payload completo retornado pelo provider.
         elapsed_seconds (float): tempo gasto para executar a tarefa.
     """
-    if provider != PROVIDER_RUNPOD:
-        raise RuntimeError("Provider inválido")
-
-    endpoint = os.getenv("RUNPOD_IMAGE_ENDPOINT", "").strip()
-    api_key = os.getenv("RUNPOD_API_KEY", "").strip()
-    timeout = int(os.getenv("RUNPOD_TIMEOUT_SECONDS", "120"))
-
-    if not endpoint:
-        raise RuntimeError("RUNPOD_IMAGE_ENDPOINT não configurado")
-    if not api_key:
-        raise RuntimeError("RUNPOD_API_KEY não configurado")
-
     start = time.perf_counter()
-    request_payload = build_payload(query, image_urls)
-    response = requests.post(
-        endpoint,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
-        json=request_payload,
-        timeout=timeout,
-    )
-    raise_for_error(response)
-    response_payload = response.json()
-    response_payload = wait_for_completion(
-        endpoint=endpoint,
-        api_key=api_key,
-        initial_payload=response_payload,
-        timeout=timeout,
-    )
+    provider_result = process_with_provider(provider, query, image_urls)
     elapsed = round(time.perf_counter() - start, 2)
 
     return {
@@ -63,6 +27,6 @@ def process_job(query: str, image_urls: list[str], provider: int) -> dict:
         "query": query,
         "provider": provider_name(provider),
         "source_image_urls": image_urls,
-        "provider_result": response_payload,
+        "provider_result": provider_result,
         "elapsed_seconds": elapsed
     }

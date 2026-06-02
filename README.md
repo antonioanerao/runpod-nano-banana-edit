@@ -1,6 +1,6 @@
-# Runpod Nano Banana Edit
+# Image Edit API
 
-API para editar imagens por IA usando FastAPI, Redis/RQ e Runpod. A aplicação recebe uma instrução de edição (`query`) e uma ou mais URLs de imagem, enfileira o processamento e retorna o status do job.
+API para editar imagens por IA usando FastAPI, Redis/RQ e providers externos. A aplicação recebe uma instrução de edição (`query`), uma ou mais URLs de imagem, enfileira o processamento e retorna o status do job.
 
 ## Configuração
 
@@ -16,6 +16,9 @@ Configure pelo menos:
 ADMIN_API_TOKENS="seu-token-admin-aqui"
 RUNPOD_API_KEY="seu-token-runpod-aqui"
 RUNPOD_IMAGE_ENDPOINT="https://api.runpod.ai/v2/google-nano-banana-2-edit/runsync"
+GOOGLE_AISTUDIO_API_KEY="seu-token-google-aistudio-aqui"
+GOOGLE_AISTUDIO_API_VERSION="v1beta"
+GOOGLE_AISTUDIO_MODEL="google/gemini-3.1-flash-image-preview"
 ```
 
 Os tokens de uso da API ficam no banco MySQL, na tabela `allowed_tokens`. O token em `ADMIN_API_TOKENS` serve apenas para administrar esses tokens.
@@ -57,6 +60,13 @@ Se `token` não for informado, a API gera um automaticamente.
 
 `POST /enqueue` exige Bearer token de uso cadastrado no banco.
 
+Providers disponíveis:
+
+```text
+1 = Runpod
+2 = Google AI Studio
+```
+
 Envie uma imagem:
 
 ```bash
@@ -66,6 +76,8 @@ curl -X POST "http://127.0.0.1:8001/enqueue" \
   -F "query=Substitua o fundo por um escritório tecnológico" \
   -F "image_url=https://example.com/imagem-base.png"
 ```
+
+Para usar Google AI Studio, envie `provider=2`. O projeto baixa as URLs informadas, envia as imagens como `inline_data` para o Gemini e salva a imagem gerada no volume compartilhado.
 
 Envie múltiplas imagens repetindo o campo `image_url`:
 
@@ -106,6 +118,14 @@ Durante o processamento, a resposta pode incluir o ID e status da Runpod:
 }
 ```
 
+Jobs do Google AI Studio não retornam ID externo no status, porque a chamada REST é síncrona no worker.
+
+As imagens geradas localmente podem ser baixadas pelo endpoint público:
+
+```bash
+curl "http://127.0.0.1:8001/download/arquivo.png"
+```
+
 Quando concluir:
 
 ```json
@@ -118,7 +138,6 @@ Quando concluir:
     "provider": "runpod",
     "source_image_urls": ["https://example.com/base.png"],
     "provider_result": {
-      "status": "COMPLETED",
       "output": {
         "result": "https://image.runpod.ai/.../result.png"
       }

@@ -7,8 +7,13 @@ from rq import Queue
 from rq.job import Job
 from rq.exceptions import NoSuchJobError
 from fastapi import Depends, FastAPI, Form, HTTPException, Query
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-from src.providers import PROVIDER_RUNPOD, provider_name
+from src.providers import (
+    PROVIDER_NAMES,
+    provider_job_timeout,
+    provider_name,
+)
 from src.auth import (
     TokenCreateRequest,
     TokenListResponse,
@@ -22,7 +27,13 @@ from src.auth import (
     verify_bearer_token,
 )
 from src.tasks import process_job
-from src.utils import job_result, normalize_image_urls, resolve_job_id, job_provider
+from src.utils import (
+    job_provider,
+    job_result,
+    normalize_image_urls,
+    resolve_job_id,
+    upload_dir,
+)
 
 load_dotenv()
 configure_auth(build_auth_config_from_env())
@@ -65,7 +76,7 @@ def enqueue(
         raise HTTPException(status_code=400, detail="Query não pode ser vazia")
     if not image_urls:
         raise HTTPException(status_code=400, detail="URL da imagem não pode ser vazia")
-    if provider != PROVIDER_RUNPOD:
+    if provider not in PROVIDER_NAMES:
         raise HTTPException(status_code=400, detail="Provider inválido")
 
     job = q.enqueue(
@@ -73,7 +84,7 @@ def enqueue(
         query,
         image_urls,
         provider,
-        job_timeout=int(os.getenv("RUNPOD_JOB_TIMEOUT_SECONDS", "300")),
+        job_timeout=provider_job_timeout(provider),
         result_ttl=int(os.getenv("JOB_RESULT_TTL_SECONDS", "500")),
     )
 
@@ -82,6 +93,18 @@ def enqueue(
         raise HTTPException(status_code=500, detail="Could not resolve job id")
 
     return {"task_id": task_id, "status": "queued", "provider": provider_name(provider)}
+
+
+@app.get("/download/{filename}")
+def download_file(filename: str):
+    if "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Nome de arquivo inválido")
+
+    file_path = upload_dir() / filename
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo não encontrado")
+
+    return FileResponse(path=file_path)
 
 
 @app.get("/status/{task_id}")

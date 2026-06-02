@@ -33,7 +33,8 @@ As rotas `POST /enqueue` e `GET /status/{task_id}` exigem token Bearer cadastrad
 curl -X POST "http://127.0.0.1:8000/enqueue" \
   -H "Authorization: Bearer seu-token-aqui" \
   -F "query=Transforme a pessoa em uma personagem de fantasia segurando uma banana digital" \
-  -F "image_url=https://example.com/imagem-base.png"
+  -F "image_url=https://example.com/imagem-base-1.png" \
+  -F "image_url=https://example.com/imagem-base-2.png"
 ```
 
 O token administrativo configurado em `ADMIN_API_TOKENS` permite gerenciar os tokens de uso:

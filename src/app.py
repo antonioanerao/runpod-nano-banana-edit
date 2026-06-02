@@ -1,6 +1,6 @@
 import os
 import uuid
-from typing import Any, Optional
+from typing import List, Optional
 from dotenv import load_dotenv
 from redis import Redis
 from rq import Queue
@@ -21,6 +21,7 @@ from src.auth import (
     verify_bearer_token,
 )
 from src.tasks import process_job
+from src.utils import job_result, normalize_image_urls, resolve_job_id
 
 load_dotenv()
 configure_auth(build_auth_config_from_env())
@@ -41,24 +42,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-def _job_result(job: Job):
-    if hasattr(job, "return_value"):
-        return job.return_value()
-    return job.result
-
-
-def resolve_job_id(job: Any | None) -> Optional[str]:
-    """Compatibiliza leitura de id do job entre versões do RQ."""
-    if job is None:
-        return None
-    job_id = getattr(job, "id", None)
-    if job_id:
-        return str(job_id)
-    get_id = getattr(job, "get_id", None)
-    if callable(get_id):
-        return get_id()
-    return None
-
 
 @app.get("/")
 def index():
@@ -71,20 +54,20 @@ def index():
 @app.post("/enqueue")
 def enqueue(
     query: str = Form(...),
-    image_url: str = Form(...),
+    image_url: List[str] = Form(...),
     _token: TokenResponse = Depends(verify_bearer_token),
 ):
     query = query.strip()
-    image_url = image_url.strip()
+    image_urls = normalize_image_urls(image_url)
     if not query:
         raise HTTPException(status_code=400, detail="Query não pode ser vazia")
-    if not image_url:
+    if not image_urls:
         raise HTTPException(status_code=400, detail="URL da imagem não pode ser vazia")
 
     job = q.enqueue(
         process_job,
         query,
-        image_url,
+        image_urls,
         job_timeout=int(os.getenv("RUNPOD_JOB_TIMEOUT_SECONDS", "180")),
     )
 
@@ -118,10 +101,15 @@ def job_status(
             response["runpod_status"] = job.meta["runpod_status"]
         return response
     if job.is_finished:
-        result = _job_result(job)
+        result = job_result(job)
         return {"status": "done", "result": result}
     if job.is_failed:
-        return {"status": "failed", "error": str(job.exc_info)}
+        response = {"status": "failed", "error": str(job.exc_info)}
+        if job.meta.get("runpod_job_id"):
+            response["runpod_job_id"] = job.meta["runpod_job_id"]
+        if job.meta.get("runpod_status"):
+            response["runpod_status"] = job.meta["runpod_status"]
+        return response
 
 
 @app.get("/admin/tokens", response_model=TokenListResponse, include_in_schema=show_admin_docs)

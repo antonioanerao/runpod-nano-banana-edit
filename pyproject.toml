@@ -4,9 +4,15 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.135.2",
+    "mysql-connector-python>=9.7.0",
     "python-dotenv>=1.2.2",
     "python-multipart>=0.0.22",
     "redis>=7.4.0",
     "rq>=2.7.0",
     "uvicorn>=0.42.0",
+]
+
+[dependency-groups]
+dev = [
+    "anakin-language-server>=1.23",
 ]

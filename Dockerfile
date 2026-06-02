@@ -29,7 +29,6 @@ COPY uv.lock /app/uv.lock
 RUN uv sync --frozen --no-dev
 
 COPY src /app/src
-COPY .env /app/.env
 
 EXPOSE 8000
 

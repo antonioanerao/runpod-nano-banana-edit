@@ -1,21 +1,36 @@
 import os
+import uuid
 from typing import Any, Optional
 from dotenv import load_dotenv
 from redis import Redis
 from rq import Queue
 from rq.job import Job
 from rq.exceptions import NoSuchJobError
-from fastapi import FastAPI, Form, HTTPException
+from fastapi import Depends, FastAPI, Form, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from src.auth import (
+    TokenCreateRequest,
+    TokenListResponse,
+    TokenRepository,
+    TokenResponse,
+    TokenUpdateRequest,
+    build_auth_config_from_env,
+    configure_auth,
+    get_token_repo,
+    verify_admin_token,
+    verify_bearer_token,
+)
 from src.tasks import process_job
 
 load_dotenv()
+configure_auth(build_auth_config_from_env())
 
 redis_conn = Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379"))
 q = Queue("processamento_tarefa", connection=redis_conn)
 
 origins_env = os.getenv("APP_ORIGINS", "")
 allowed_origins = [o.strip() for o in origins_env.split(",") if o.strip()]
+show_admin_docs = os.getenv("ADMIN_DOCS_ENABLED", "false").lower() == "true"
 
 app = FastAPI(title=os.getenv("APP_NAME"), version=os.getenv("APP_VERSION"))
 app.add_middleware(
@@ -54,11 +69,13 @@ def index():
 
 
 @app.post("/enqueue")
-def enqueue(message: str = Form("Hello World!"), notify: bool = Form(...)):
+def enqueue(
+    message: str = Form("Hello World!"),
+    _token: TokenResponse = Depends(verify_bearer_token),
+):
     job = q.enqueue(
         process_job,
         message,
-        notify,
         job_timeout=60
     )
 
@@ -70,7 +87,10 @@ def enqueue(message: str = Form("Hello World!"), notify: bool = Form(...)):
 
 
 @app.get("/status/{task_id}")
-def job_status(task_id: str):
+def job_status(
+    task_id: str,
+    _token: TokenResponse = Depends(verify_bearer_token),
+):
     try:
         job = Job.fetch(task_id, connection=redis_conn)
     except NoSuchJobError:
@@ -85,3 +105,56 @@ def job_status(task_id: str):
         return {"status": "done", "result": result}
     if job.is_failed:
         return {"status": "failed", "error": str(job.exc_info)}
+
+
+@app.get("/admin/tokens", response_model=TokenListResponse, include_in_schema=show_admin_docs)
+def list_tokens(
+    _auth: None = Depends(verify_admin_token),
+    repo: TokenRepository = Depends(get_token_repo),
+    active: Optional[bool] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    items = repo.list_tokens(active=active, limit=limit, offset=offset)
+    return TokenListResponse(items=items, limit=limit, offset=offset)
+
+
+@app.post(
+    "/admin/tokens",
+    response_model=TokenResponse,
+    status_code=201,
+    include_in_schema=show_admin_docs,
+)
+def create_token(
+    payload: TokenCreateRequest,
+    _auth: None = Depends(verify_admin_token),
+    repo: TokenRepository = Depends(get_token_repo),
+):
+    token = (payload.token or uuid.uuid4().hex).strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="Token inválido")
+    return repo.create_token(token=token, active=payload.active)
+
+
+@app.patch(
+    "/admin/tokens/{token_id}",
+    response_model=TokenResponse,
+    include_in_schema=show_admin_docs,
+)
+def update_token(
+    token_id: int,
+    payload: TokenUpdateRequest,
+    _auth: None = Depends(verify_admin_token),
+    repo: TokenRepository = Depends(get_token_repo),
+):
+    return repo.set_active(token_id=token_id, active=payload.active)
+
+
+@app.delete("/admin/tokens/{token_id}", status_code=204, include_in_schema=show_admin_docs)
+def delete_token(
+    token_id: int,
+    _auth: None = Depends(verify_admin_token),
+    repo: TokenRepository = Depends(get_token_repo),
+):
+    repo.delete_token(token_id=token_id)
+    return None

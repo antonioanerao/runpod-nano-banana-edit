@@ -1,41 +1,51 @@
 services:
-  redis:
+  figurinhas_redis:
     image: redis:7
-    container_name: app-redis
+    container_name: figurinhas_redis
     restart: unless-stopped
     volumes:
-      - redis_data:/data
+      - figurinhas_redis_data:/data
 
-  app-api:
-    container_name: app-api
-    image: app-api
+  figurinhas_api:
+    container_name: figurinhas_api
+    image: figurinhas_api
     build:
       context: .
       dockerfile: Dockerfile
+    env_file:
+      - ./.env
     ports:
-      - "8000:8000"
+      - "8001:8000"
     environment:
-      TZ: "America/Rio_Branco"
-      REDIS_URL: redis://app-redis:6379/0
-      UPLOAD_DIR: /shared_uploads
+      TZ: ${APP_TZ}
+      REDIS_URL: ${REDIS_URL}
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      UPLOAD_DIR: ${SHARED_UPLOADS}
     volumes:
-      - app_uploads:/shared_uploads
+      - figurinhas_uploads:${SHARED_UPLOADS}
     depends_on:
-      - redis
+      - figurinhas_redis
+      - figurinhas_mysql
     restart: unless-stopped
 
-  app-worker:
+  figurinhas_worker:
     build:
       context: .
       dockerfile: Dockerfile
+    env_file:
+      - ./.env
     environment:
-      TZ: "America/Rio_Branco"
-      REDIS_URL: redis://app-redis:6379/0
-      UPLOAD_DIR: /shared_uploads
+      TZ: ${APP_TZ}
+      REDIS_URL: ${REDIS_URL}
+      UPLOAD_DIR: ${SHARED_UPLOADS}
     volumes:
-      - app_uploads:/shared_uploads
+      - figurinhas_uploads:${SHARED_UPLOADS}
     depends_on:
-      - redis
+      - figurinhas_redis
     command: uv run python -m src.worker
     restart: unless-stopped
     deploy:
@@ -44,6 +54,25 @@ services:
           cpus: '2.0'
       replicas: 3
 
+  figurinhas_mysql:
+    image: mysql:8.0
+    container_name: figurinhas_mysql
+    environment:
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    volumes:
+      - figurinhas_mysql_data:/var/lib/mysql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
 volumes:
-  redis_data:
-  app_uploads:
+  figurinhas_redis_data:
+  figurinhas_uploads:
+  figurinhas_mysql_data:

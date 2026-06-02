@@ -3,6 +3,7 @@
 .env
 __pycache__/
 .venv/
+.DS_Store
 
 docker-compose.yml
 prod.yml

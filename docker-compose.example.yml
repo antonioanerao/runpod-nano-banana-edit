@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     volumes:
       - figurinhas_redis_data:/data
+    networks:
+      - proxy
 
   figurinhas_api:
     container_name: figurinhas_api
@@ -16,6 +18,8 @@ services:
       - ./.env
     ports:
       - "8001:8000"
+    networks:
+      - proxy
     environment:
       TZ: ${APP_TZ}
       REDIS_URL: ${REDIS_URL}
@@ -48,6 +52,8 @@ services:
       - figurinhas_redis
     command: uv run python -m src.worker
     restart: unless-stopped
+    networks:
+      - proxy
     deploy:
       resources:
         limits:
@@ -65,6 +71,8 @@ services:
     volumes:
       - figurinhas_mysql_data:/var/lib/mysql
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - proxy
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 5s
@@ -76,3 +84,7 @@ volumes:
   figurinhas_redis_data:
   figurinhas_uploads:
   figurinhas_mysql_data:
+
+networks:
+  proxy:
+    external: true

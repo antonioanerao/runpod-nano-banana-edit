@@ -3,3 +3,7 @@
 .env
 __pycache__/
 .venv/
+
+docker-compose.yml
+prod.yml
+dev.yml

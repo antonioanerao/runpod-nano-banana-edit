@@ -70,13 +70,22 @@ def index():
 
 @app.post("/enqueue")
 def enqueue(
-    message: str = Form("Hello World!"),
+    query: str = Form(...),
+    image_url: str = Form(...),
     _token: TokenResponse = Depends(verify_bearer_token),
 ):
+    query = query.strip()
+    image_url = image_url.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Query não pode ser vazia")
+    if not image_url:
+        raise HTTPException(status_code=400, detail="URL da imagem não pode ser vazia")
+
     job = q.enqueue(
         process_job,
-        message,
-        job_timeout=60
+        query,
+        image_url,
+        job_timeout=int(os.getenv("RUNPOD_JOB_TIMEOUT_SECONDS", "180")),
     )
 
     task_id = resolve_job_id(job)
@@ -97,9 +106,17 @@ def job_status(
         raise HTTPException(status_code=400, detail="Job not found")
 
     if job.is_queued:
-        return {"status": "queued"}
+        response = {"status": "queued"}
+        if job.meta.get("runpod_job_id"):
+            response["runpod_job_id"] = job.meta["runpod_job_id"]
+        return response
     if job.is_started:
-        return {"status": "processing"}
+        response = {"status": "processing"}
+        if job.meta.get("runpod_job_id"):
+            response["runpod_job_id"] = job.meta["runpod_job_id"]
+        if job.meta.get("runpod_status"):
+            response["runpod_status"] = job.meta["runpod_status"]
+        return response
     if job.is_finished:
         result = _job_result(job)
         return {"status": "done", "result": result}

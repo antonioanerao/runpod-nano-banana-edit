@@ -79,10 +79,7 @@ def enqueue(
 
 
 @app.get("/status/{task_id}")
-def job_status(
-    task_id: str,
-    _token: TokenResponse = Depends(verify_bearer_token),
-):
+def job_status(task_id: str):
     try:
         job = Job.fetch(task_id, connection=redis_conn)
     except NoSuchJobError:

@@ -68,7 +68,8 @@ def enqueue(
         process_job,
         query,
         image_urls,
-        job_timeout=int(os.getenv("RUNPOD_JOB_TIMEOUT_SECONDS", "180")),
+        job_timeout=int(os.getenv("RUNPOD_JOB_TIMEOUT_SECONDS", "300")),
+        result_ttl=int(os.getenv("JOB_RESULT_TTL_SECONDS", "500")),
     )
 
     task_id = resolve_job_id(job)

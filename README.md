@@ -62,6 +62,7 @@ Envie uma imagem:
 ```bash
 curl -X POST "http://127.0.0.1:8001/enqueue" \
   -H "Authorization: Bearer seu-token-aqui" \
+  -F "provider=1" \
   -F "query=Substitua o fundo por um escritório tecnológico" \
   -F "image_url=https://example.com/imagem-base.png"
 ```
@@ -71,6 +72,7 @@ Envie múltiplas imagens repetindo o campo `image_url`:
 ```bash
 curl -X POST "http://127.0.0.1:8001/enqueue" \
   -H "Authorization: Bearer seu-token-aqui" \
+  -F "provider=1" \
   -F "query=A primeira imagem é a base. A segunda imagem é a referência de rosto. Substitua apenas o rosto da pessoa da primeira imagem pelo rosto da segunda." \
   -F "image_url=https://example.com/base.png" \
   -F "image_url=https://example.com/rosto.png"
@@ -98,6 +100,7 @@ Durante o processamento, a resposta pode incluir o ID e status da Runpod:
 ```json
 {
   "status": "processing",
+  "provider": "runpod",
   "runpod_job_id": "runpod-job-id",
   "runpod_status": "IN_PROGRESS"
 }
@@ -108,11 +111,13 @@ Quando concluir:
 ```json
 {
   "status": "done",
+  "provider": "runpod",
   "result": {
     "status": "done",
     "query": "...",
+    "provider": "runpod",
     "source_image_urls": ["https://example.com/base.png"],
-    "response": {
+    "provider_result": {
       "status": "COMPLETED",
       "output": {
         "result": "https://image.runpod.ai/.../result.png"

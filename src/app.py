@@ -8,6 +8,7 @@ from rq.job import Job
 from rq.exceptions import NoSuchJobError
 from fastapi import Depends, FastAPI, Form, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from src.providers import PROVIDER_RUNPOD, provider_name
 from src.auth import (
     TokenCreateRequest,
     TokenListResponse,
@@ -21,7 +22,7 @@ from src.auth import (
     verify_bearer_token,
 )
 from src.tasks import process_job
-from src.utils import job_result, normalize_image_urls, resolve_job_id
+from src.utils import job_result, normalize_image_urls, resolve_job_id, job_provider
 
 load_dotenv()
 configure_auth(build_auth_config_from_env())
@@ -55,6 +56,7 @@ def index():
 def enqueue(
     query: str = Form(...),
     image_url: List[str] = Form(...),
+    provider: int = Form(...),
     _token: TokenResponse = Depends(verify_bearer_token),
 ):
     query = query.strip()
@@ -63,11 +65,14 @@ def enqueue(
         raise HTTPException(status_code=400, detail="Query não pode ser vazia")
     if not image_urls:
         raise HTTPException(status_code=400, detail="URL da imagem não pode ser vazia")
+    if provider != PROVIDER_RUNPOD:
+        raise HTTPException(status_code=400, detail="Provider inválido")
 
     job = q.enqueue(
         process_job,
         query,
         image_urls,
+        provider,
         job_timeout=int(os.getenv("RUNPOD_JOB_TIMEOUT_SECONDS", "300")),
         result_ttl=int(os.getenv("JOB_RESULT_TTL_SECONDS", "500")),
     )
@@ -76,7 +81,7 @@ def enqueue(
     if not task_id:
         raise HTTPException(status_code=500, detail="Could not resolve job id")
 
-    return {"task_id": task_id, "status": "queued"}
+    return {"task_id": task_id, "status": "queued", "provider": provider_name(provider)}
 
 
 @app.get("/status/{task_id}")
@@ -88,11 +93,17 @@ def job_status(task_id: str):
 
     if job.is_queued:
         response = {"status": "queued"}
+        provider = job_provider(job)
+        if provider:
+            response["provider"] = provider
         if job.meta.get("runpod_job_id"):
             response["runpod_job_id"] = job.meta["runpod_job_id"]
         return response
     if job.is_started:
         response = {"status": "processing"}
+        provider = job_provider(job)
+        if provider:
+            response["provider"] = provider
         if job.meta.get("runpod_job_id"):
             response["runpod_job_id"] = job.meta["runpod_job_id"]
         if job.meta.get("runpod_status"):
@@ -100,9 +111,19 @@ def job_status(task_id: str):
         return response
     if job.is_finished:
         result = job_result(job)
-        return {"status": "done", "result": result}
+        response = {"status": "done", "result": result}
+        if isinstance(result, dict) and result.get("provider"):
+            response["provider"] = result["provider"]
+        else:
+            provider = job_provider(job)
+            if provider:
+                response["provider"] = provider
+        return response
     if job.is_failed:
         response = {"status": "failed", "error": str(job.exc_info)}
+        provider = job_provider(job)
+        if provider:
+            response["provider"] = provider
         if job.meta.get("runpod_job_id"):
             response["runpod_job_id"] = job.meta["runpod_job_id"]
         if job.meta.get("runpod_status"):
